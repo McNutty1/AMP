@@ -14,6 +14,7 @@
     </script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 	<script src="JS/shared.js"></script>	
     <script>
         tailwind.config = {
@@ -256,7 +257,14 @@ input[type=number] {
             currentPairings: []
         };
 
-        const GITHUB_JSON_URL = 'https://raw.githubusercontent.com/McNutty1/Amnesiophobie/refs/heads/main/data/Vorrunde.json';
+        const SUPABASE_URL = "https://mquakbqbtwmyinztqnxh.supabase.co";
+        const SUPABASE_ANON_KEY = "sb_publishable_31j8pIxNB7IZ_cbJGIoIPw_uswfECwR";
+        const SUPABASE_TOURNAMENT_TABLE = "vorrunde_daten";
+        const SUPABASE_TOURNAMENT_ID = "vorrunde_2027";
+
+        const supabaseClient = (window.supabase && SUPABASE_URL && !SUPABASE_URL.includes("DEIN-PROJEKT"))
+            ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+            : null;
 
         function showConfirm(title, message, onConfirm, isAlertOnly = false) {
             document.getElementById('confirm-title').innerText = title;
@@ -318,19 +326,24 @@ input[type=number] {
         }
 
         async function initTournament() {
-            try {
-                const response = await fetch(GITHUB_JSON_URL + '?t=' + Date.now());
-                if (response.ok) {
-                    const fetchedState = await response.json();
-                    if (fetchedState.teams && fetchedState.completedRounds) {
-                        state = fetchedState;
-                        saveStateToStorage();
+            if (supabaseClient) {
+                try {
+                    const { data, error } = await supabaseClient
+                        .from(SUPABASE_TOURNAMENT_TABLE)
+                        .select('data')
+                        .eq('id', SUPABASE_TOURNAMENT_ID)
+                        .maybeSingle();
+
+                    if (error) throw error;
+                    if (data && data.data && data.data.teams && data.data.completedRounds) {
+                        state = data.data;
+                        localStorage.setItem('swiss_tournament_state', JSON.stringify(state));
                         renderAll();
                         return;
                     }
+                } catch (err) {
+                    console.warn('Supabase-Abruf für Vorrunde fehlgeschlagen, nutze lokalen Speicher:', err);
                 }
-            } catch (err) {
-                console.warn('Lokalmodus aktiv:', err);
             }
 
             const saved = localStorage.getItem('swiss_tournament_state');
@@ -357,8 +370,23 @@ input[type=number] {
             saveStateToStorage();
         }
 
-        function saveStateToStorage() {
+        async function saveStateToStorage(syncRemote = true) {
             localStorage.setItem('swiss_tournament_state', JSON.stringify(state));
+            if (syncRemote && supabaseClient) {
+                try {
+                    const { error } = await supabaseClient
+                        .from(SUPABASE_TOURNAMENT_TABLE)
+                        .upsert({
+                            id: SUPABASE_TOURNAMENT_ID,
+                            data: state,
+                            updated_at: new Date().toISOString()
+                        }, { onConflict: 'id' });
+
+                    if (error) throw error;
+                } catch (err) {
+                    console.error('Supabase-Speicherfehler:', err);
+                }
+            }
         }
 
         function resetTournament() {
