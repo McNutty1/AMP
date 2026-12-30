@@ -29,6 +29,7 @@
         }
     </script>
     <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- Optionales externes Skript sicher einbinden (wirft keinen Fehler, falls nicht vorhanden) -->
     <script src="JS/shared.js" onerror="console.info('JS/shared.js optional nicht geladen')"></script>
     <style>
@@ -281,6 +282,16 @@
     </footer>
 
     <script>
+        const SUPABASE_URL = "https://mquakbqbtwmyinztqnxh.supabase.co";
+        const SUPABASE_ANON_KEY = "sb_publishable_31j8pIxNB7IZ_cbJGIoIPw_uswfECwR";
+        const SUPABASE_TOURNAMENT_TABLE = "vorrunde_daten";
+        const SUPABASE_TOURNAMENT_ID = "vorrunde_2027";
+        const SUPABASE_SCOUTING_TABLE = "gegner_analysen";
+
+        const supabaseClient = (window.supabase && SUPABASE_URL && !SUPABASE_URL.includes("DEIN-PROJEKT"))
+            ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+            : null;
+
         const GITHUB_JSON_URL = 'https://raw.githubusercontent.com/McNutty1/Amnesiophobie/refs/heads/main/data/Vorrunde.json';
         const GITHUB_DATA_BASE_URL = 'https://raw.githubusercontent.com/McNutty1/Amnesiophobie/refs/heads/main/data';
 
@@ -690,19 +701,42 @@
 
             let tournamentData = null;
 
-            try {
-                const response = await fetch(GITHUB_JSON_URL + '?t=' + Date.now(), { cache: 'no-store' });
-                if (!response.ok) throw new Error('HTTP ' + response.status);
-                tournamentData = await response.json();
+            // 1. Zuerst aus Supabase laden
+            if (supabaseClient) {
+                try {
+                    const { data, error } = await supabaseClient
+                        .from(SUPABASE_TOURNAMENT_TABLE)
+                        .select('data')
+                        .eq('id', SUPABASE_TOURNAMENT_ID)
+                        .maybeSingle();
 
-                dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
-                const roundInfo = tournamentData.round ? `Spieltag ${tournamentData.round}` : 'Aktiv';
-                statusText.innerText = roundInfo;
-            } catch (err) {
-                console.warn('GitHub-JSON nicht erreichbar, nutze lokale Daten:', err);
-                dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500';
-                statusText.innerText = `Spieltag ${fallbackTournamentData.round} (Lokal)`;
-                tournamentData = fallbackTournamentData;
+                    if (error) throw error;
+                    if (data && data.data) {
+                        tournamentData = data.data;
+                        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
+                        statusText.innerText = tournamentData.round ? `Spieltag ${tournamentData.round}` : 'Aktiv';
+                    }
+                } catch (err) {
+                    console.warn('Supabase-Abruf für Vorrunde fehlgeschlagen, versuche Fallback:', err);
+                }
+            }
+
+            // 2. Fallback: GitHub-JSON (falls Supabase noch leer oder nicht erreichbar)
+            if (!tournamentData) {
+                try {
+                    const response = await fetch(GITHUB_JSON_URL + '?t=' + Date.now(), { cache: 'no-store' });
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    tournamentData = await response.json();
+
+                    dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
+                    const roundInfo = tournamentData.round ? `Spieltag ${tournamentData.round}` : 'Aktiv';
+                    statusText.innerText = roundInfo;
+                } catch (err) {
+                    console.warn('GitHub-JSON nicht erreichbar, nutze lokale Daten:', err);
+                    dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500';
+                    statusText.innerText = `Spieltag ${fallbackTournamentData.round} (Lokal)`;
+                    tournamentData = fallbackTournamentData;
+                }
             }
 
             renderDashboard(tournamentData);
@@ -1118,18 +1152,46 @@
 
             let data = null;
             let resolvedKey = candidates[0] || oppTeam.name;
-            for (const key of candidates) {
-                const encodedFile = encodeURIComponent(`Gegneranalyse_${key} HR 2026.json`);
-                const remoteUrl = `${GITHUB_DATA_BASE_URL}/${encodedFile}?t=${Date.now()}`;
+
+            // 1. Zuerst aus Supabase (gegner_analysen) laden
+            if (supabaseClient) {
                 try {
-                    const res = await fetch(remoteUrl, { cache: 'no-store' });
-                    if (res.ok) {
-                        data = await res.json();
-                        resolvedKey = key;
-                        break;
+                    const { data: rows, error } = await supabaseClient
+                        .from(SUPABASE_SCOUTING_TABLE)
+                        .select('id, opponent_name, data');
+
+                    if (!error && Array.isArray(rows) && rows.length > 0) {
+                        const targets = candidates.map(c => String(c).toLowerCase().trim());
+                        const matched = rows.find(row => {
+                            const rId = String(row.id || '').toLowerCase().trim();
+                            const rName = String(row.opponent_name || '').toLowerCase().trim();
+                            return targets.some(t => rId === t || rName === t || rId.includes(t) || rName.includes(t));
+                        });
+                        if (matched && matched.data) {
+                            data = matched.data;
+                            resolvedKey = matched.id;
+                        }
                     }
-                } catch (e) {
-                    // Nächstes Kandidaten-Kürzel testen
+                } catch (err) {
+                    console.warn('Supabase-Scouting konnte nicht geladen werden:', err);
+                }
+            }
+
+            // 2. Fallback: GitHub-JSON
+            if (!data) {
+                for (const key of candidates) {
+                    const encodedFile = encodeURIComponent(`Gegneranalyse_${key} HR 2026.json`);
+                    const remoteUrl = `${GITHUB_DATA_BASE_URL}/${encodedFile}?t=${Date.now()}`;
+                    try {
+                        const res = await fetch(remoteUrl, { cache: 'no-store' });
+                        if (res.ok) {
+                            data = await res.json();
+                            resolvedKey = key;
+                            break;
+                        }
+                    } catch (e) {
+                        // Nächstes Kandidaten-Kürzel testen
+                    }
                 }
             }
 
