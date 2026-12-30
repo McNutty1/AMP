@@ -30,6 +30,7 @@
         }
     </script>
     <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="JS/shared.js" onerror="console.info('JS/shared.js optional nicht geladen')"></script>
     <style>
         .tabular-nums { font-variant-numeric: tabular-nums; }
@@ -59,11 +60,11 @@
 
             <!-- Gegner-Auswahl -->
             <div class="order-3 sm:order-1 w-full sm:w-auto sm:ml-auto flex items-center bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 sm:min-w-[200px]">
-                <i data-lucide="folder-git-2" class="w-3.5 h-3.5 text-slate-500 mr-2 shrink-0"></i>
-                <select id="github-dropdown" onchange="loadOpponentFromGithub(this.value)" class="bg-transparent text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer pr-1 w-full">
+                <i data-lucide="database" class="w-3.5 h-3.5 text-slate-500 mr-2 shrink-0"></i>
+                <select id="github-dropdown" onchange="loadOpponentFromSupabase(this.value)" class="bg-transparent text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer pr-1 w-full">
                     <option value="">-- Gegner laden --</option>
                 </select>
-                <button onclick="fetchGithubFileList()" title="Liste aktualisieren" class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 ml-1.5 p-0.5 transition shrink-0">
+                <button onclick="fetchSupabaseOpponentList()" title="Liste aktualisieren" class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 ml-1.5 p-0.5 transition shrink-0">
                     <i data-lucide="refresh-cw" class="w-3 h-3"></i>
                 </button>
             </div>
@@ -81,10 +82,10 @@
                     </a>
                 </nav>
 
-                <!--button id="view-toggle-btn" onclick="toggleEditorView()" class="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5 text-xs font-medium" title="Daten erfassen oder bearbeiten">
+                <button id="view-toggle-btn" onclick="toggleEditorView()" class="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5 text-xs font-medium" title="Daten erfassen oder bearbeiten">
                     <i data-lucide="edit-3" id="view-toggle-icon" class="w-3.5 h-3.5 text-sky-600 dark:text-sky-400"></i>
                     <span id="view-toggle-label">Daten pflegen</span>
-                </button-->
+                </button>
 
                 <button onclick="toggleTheme()" class="p-2 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition" title="Design wechseln" aria-label="Design wechseln">
                     <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
@@ -108,10 +109,14 @@
         <!-- 1. BRIEFING-KOPF: Gegner-Form & Direktbilanz nebeneinander -->
         <section class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm">
             <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2 min-w-0">
+                <div class="flex flex-wrap items-center gap-3 min-w-0">
                     <h2 id="briefing-opponent-title" class="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                         Unbekannter Gegner
                     </h2>
+                    <!-- Saison-Filter-Pills -->
+                    <div id="season-filter-pills" class="flex flex-wrap items-center gap-1">
+                        <!-- Dynamisch befüllt -->
+                    </div>
                 </div>
                 <div class="flex items-center gap-3">
                     <label id="h2h-merge-toggle-row" class="hidden inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 cursor-pointer select-none">
@@ -130,7 +135,7 @@
 
                 <!-- Links (5 Spalten): Bisherige Performance des Gegners -->
                 <div class="lg:col-span-5 p-5 flex flex-col justify-between gap-4">
-                    <div>
+                    <div class="space-y-3">
                         <div class="grid grid-cols-3 gap-2.5">
                             <div class="bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800 rounded-lg p-3">
                                 <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Schnitt</div>
@@ -146,6 +151,17 @@
                                 <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Gesamt</div>
                                 <div class="text-xl font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums" id="stat-total-score">0</div>
                                 <div class="text-[10px] text-slate-500">Kumuliert</div>
+                            </div>
+                        </div>
+
+                        <!-- Kompakter Trend-Verlauf pro Saison -->
+                        <div id="season-trend-container" class="hidden bg-slate-50/60 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800 rounded-lg p-3">
+                            <div class="flex items-center justify-between gap-2 mb-2">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Saison-Trend (Ø Pkt.)</span>
+                                <span id="season-trend-delta" class="text-[10px] font-mono font-bold tabular-nums"></span>
+                            </div>
+                            <div id="season-trend-bars" class="space-y-1.5">
+                                <!-- Balken pro Saison -->
                             </div>
                         </div>
                     </div>
@@ -299,13 +315,20 @@
                     </div>
 
                     <form id="match-form" onsubmit="handleFormSubmit(event)" class="p-5 space-y-4">
-                        <div class="bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 rounded-lg p-3 flex items-center justify-between gap-4">
-                            <div>
-                                <label for="team-total-score" class="text-xs font-semibold text-slate-900 dark:text-slate-100 block">Team-Gesamtpunkte</label>
-                                <span class="text-[11px] text-slate-500 dark:text-slate-400">Erzielte Punkte an diesem Spieltag</span>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div class="bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 rounded-lg p-3 flex items-center justify-between gap-3">
+                                <div>
+                                    <label for="team-total-score" class="text-xs font-semibold text-slate-900 dark:text-slate-100 block">Team-Punkte</label>
+                                    <span class="text-[11px] text-slate-500 dark:text-slate-400">Gesamtscore</span>
+                                </div>
+                                <input type="number" id="team-total-score" step="1" min="0" placeholder="0" required
+                                       class="w-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-center font-mono font-bold text-sm text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500">
                             </div>
-                            <input type="number" id="team-total-score" step="1" min="0" placeholder="0" required
-                                   class="w-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-center font-mono font-bold text-sm text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500">
+                            <div class="bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 rounded-lg p-3 flex flex-col justify-center">
+                                <label for="match-season" class="text-xs font-semibold text-slate-900 dark:text-slate-100 block mb-1">Saison</label>
+                                <input type="text" id="match-season" placeholder="z. B. HR 2027"
+                                       class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500">
+                            </div>
                         </div>
 
                         <div class="space-y-3" id="player-inputs-container"></div>
@@ -349,15 +372,18 @@
                             </div>
                             <div>
                                 <label for="h2h-opp-score" class="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">Punkte Gegner</label>
-                                <input type="number" id="h2h-opp-score" step="1" min="0" placeholder="0"
-                                       class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-center font-mono font-bold text-sm text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500">
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
-                                <label for="h2h-date" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1">Saison / Datum</label>
-                                <input type="text" id="h2h-date" placeholder="z. B. HR 2026"
+                                <label for="h2h-season" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1">Saison</label>
+                                <input type="text" id="h2h-season" placeholder="z. B. HR 2027"
+                                       class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500">
+                            </div>
+							  
+
+																		   
+                            <div>
+                                <label for="h2h-date" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1">Datum</label>
+                                <input type="text" id="h2h-date" placeholder="z. B. 27.01.2027"
                                        class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500">
                             </div>
                             <div>
@@ -431,11 +457,17 @@
     </footer>
 
     <script>
-        // --- GITHUB CONFIGURATION ---
-        const GITHUB_USER = "McNutty1";
-        const GITHUB_REPO = "Amnesiophobie";
-        const GITHUB_BRANCH = "main";
-        const GITHUB_FOLDER = "data";
+        // --- SUPABASE CONFIGURATION ---
+        // Trage hier die Daten aus deinem Supabase-Projekt ein (Settings -> API)
+        const SUPABASE_URL = "https://mquakbqbtwmyinztqnxh.supabase.co";
+        const SUPABASE_ANON_KEY = "sb_publishable_31j8pIxNB7IZ_cbJGIoIPw_uswfECwR";
+        const SUPABASE_TABLE = "gegner_analysen";
+
+        const supabaseClient = (window.supabase && SUPABASE_URL && !SUPABASE_URL.includes("DEIN-PROJEKT"))
+            ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+            : null;
+
+        let currentOpponentId = null;
 
         const CATEGORIES = [
             'Geschichte', 'Politik & Wirtschaft', 'Kunst & Kultur', 'Literatur & Medien',
@@ -460,7 +492,18 @@
         let isEditorOpen = false;
         let h2hLineupOpen = false;
         let expandedH2HDetails = {};
+        let selectedSeason = 'ALL';
 
+        function resolveSeason(entry) {
+            if (entry && entry.season && String(entry.season).trim()) {
+                return String(entry.season).trim();
+            }
+            const dateStr = entry && entry.date ? String(entry.date).trim() : '';
+            if (/(HR|RR)\s*\d{4}/i.test(dateStr)) {
+                return dateStr;
+            }
+            return 'Allgemein';
+        }
         function toggleEditorView() {
             isEditorOpen = !isEditorOpen;
             const briefingEl = document.getElementById('briefing-view');
@@ -479,6 +522,111 @@
                 //labelEl.textContent = 'Daten pflegen';
                 //iconEl.setAttribute('data-lucide', 'edit-3');
             }
+            if (window.lucide) lucide.createIcons();
+        }
+        function getAvailableSeasons() {
+            const seasons = new Set();
+            (appData.matches || []).forEach(m => seasons.add(resolveSeason(m)));
+            (appData.headToHead || []).forEach(d => seasons.add(resolveSeason(d)));
+            return Array.from(seasons);
+        }
+
+        function setSeasonFilter(season) {
+            selectedSeason = season;
+            renderAllAnalyses();
+        }
+
+        function renderSeasonControls() {
+            const pillsContainer = document.getElementById('season-filter-pills');
+            if (!pillsContainer) return;
+
+            const seasons = getAvailableSeasons();
+            if (selectedSeason !== 'ALL' && !seasons.includes(selectedSeason)) {
+                selectedSeason = 'ALL';
+            }
+
+            if (seasons.length <= 1) {
+                pillsContainer.innerHTML = seasons.length === 1 && seasons[0] !== 'Allgemein'
+                    ? `<span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${seasons[0]}</span>`
+                    : '';
+                return;
+            }
+
+            const makePill = (value, label) => {
+                const active = selectedSeason === value;
+                const cls = active
+                    ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800';
+                const safeVal = value.replace(/'/g, "\\'");
+                return `<button type="button" onclick="setSeasonFilter('${safeVal}')" class="px-2.5 py-0.5 rounded-full border text-[11px] font-medium transition cursor-pointer ${cls}">${label}</button>`;
+            };
+
+            pillsContainer.innerHTML = [
+                makePill('ALL', 'Alle Saisons'),
+                ...seasons.map(s => makePill(s, s))
+            ].join('');
+        }
+
+        function renderSeasonTrend() {
+            const container = document.getElementById('season-trend-container');
+            const barsEl = document.getElementById('season-trend-bars');
+            const deltaEl = document.getElementById('season-trend-delta');
+            if (!container || !barsEl || !deltaEl) return;
+
+            const allMatches = getEffectiveOpponentMatches(true);
+            const seasonMap = new Map();
+
+            allMatches.forEach(m => {
+                const s = resolveSeason(m);
+                const score = Number(m.teamScore) || 0;
+                if (score <= 0) return;
+                if (!seasonMap.has(s)) seasonMap.set(s, { sum: 0, count: 0 });
+                const entry = seasonMap.get(s);
+                entry.sum += score;
+                entry.count += 1;
+            });
+
+            const entries = Array.from(seasonMap.entries()).map(([season, st]) => ({
+                season,
+                avg: st.sum / st.count,
+                count: st.count
+            }));
+
+            if (entries.length < 2) {
+                container.classList.add('hidden');
+                return;
+            }
+
+            container.classList.remove('hidden');
+            const maxAvg = Math.max(...entries.map(e => e.avg), 1);
+
+            const last = entries[entries.length - 1];
+            const prev = entries[entries.length - 2];
+            const diff = last.avg - prev.avg;
+            if (diff > 0.05) {
+                deltaEl.className = 'text-[10px] font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400';
+                deltaEl.textContent = `▲ +${diff.toFixed(1)}`;
+            } else if (diff < -0.05) {
+                deltaEl.className = 'text-[10px] font-mono font-bold tabular-nums text-rose-600 dark:text-rose-400';
+                deltaEl.textContent = `▼ ${diff.toFixed(1)}`;
+            } else {
+                deltaEl.className = 'text-[10px] font-mono font-bold tabular-nums text-slate-400';
+                deltaEl.textContent = '• ±0.0';
+            }
+
+            barsEl.innerHTML = entries.map(e => {
+                const widthPct = Math.round((e.avg / maxAvg) * 100);
+                const isSelected = selectedSeason === 'ALL' || selectedSeason === e.season;
+                return `
+                    <div class="flex items-center gap-2 text-[11px] ${isSelected ? '' : 'opacity-45'}">
+                        <span class="w-20 truncate font-medium text-slate-600 dark:text-slate-300" title="${e.season}">${e.season}</span>
+                        <div class="flex-1 bg-slate-200 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                            <div class="bg-sky-500 dark:bg-sky-400 h-1.5 rounded-full transition-all duration-300" style="width: ${widthPct}%"></div>
+                        </div>
+                        <span class="w-10 text-right font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">${e.avg.toFixed(1)}</span>
+                    </div>
+                `;
+            }).join('');
             if (window.lucide) lucide.createIcons();
         }
 
@@ -546,11 +694,23 @@
             renderInputForm();
             renderH2HLineupInputs();
             renderAllAnalyses();
-            await fetchGithubFileList(paramGegner, paramName);
+            await fetchSupabaseOpponentList(paramGegner, paramName);
         };
 
-        function saveToStorage() {
+        async function saveToStorage(syncRemote = true) {
             localStorage.setItem('quiz_enemy_analysis_data', JSON.stringify(appData));
+            if (syncRemote && supabaseClient) {
+                await saveOpponentToSupabase();
+									
+																		   
+						
+					 
+																  
+							 
+            }
+																							  
+																					 
+																					
         }
 
         function loadFromStorage() {
@@ -566,6 +726,7 @@
         }
 
         function updateOpponentName(val) {
+										
             appData.opponentName = val.trim() || 'Unbekannter Gegner';
             saveToStorage();
             renderAllAnalyses();
@@ -576,76 +737,109 @@
             saveToStorage();
             renderAllAnalyses();
         }
-
-        // --- GITHUB INTEGRATION ---
-        async function fetchGithubFileList(preselectCode = null, preselectName = null) {
-            const dropdown = document.getElementById('github-dropdown');
-            dropdown.innerHTML = '<option value="">Lade Gegner...</option>';
-
-            const pathUrl = GITHUB_FOLDER ? `/${GITHUB_FOLDER}` : '';
-            const apiUrl = `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/contents${pathUrl}?ref=${GITHUB_BRANCH}`;
+        async function saveOpponentToSupabase() {
+            if (!supabaseClient) return;
+            const id = currentOpponentId || (appData.opponentName || '').trim();
+            if (!id || id === 'Unbekannter Gegner') return;
+																			
+						
 
             try {
-                const response = await fetch(apiUrl);
-                if (!response.ok) throw new Error('Repository nicht gefunden');
-                const files = await response.json();
+                const { error } = await supabaseClient
+                    .from(SUPABASE_TABLE)
+                    .upsert({
+                        id: id,
+                        opponent_name: appData.opponentName || id,
+                        data: appData,
+                        updated_at: new Date().toISOString()
+                    }, { onConflict: 'id' });
 
-                const gegfiles = files.filter(file => file.name.startsWith('Gegneranalyse_'));
+                if (error) throw error;
+                currentOpponentId = id;
+            } catch (err) {
+                console.error("Supabase Speicherfehler:", err);
+                showToast("Offline gespeichert (Supabase-Sync fehlgeschlagen)");
+            }
+        }
+        // --- SUPABASE INTEGRATION ---
+        async function fetchSupabaseOpponentList(preselectCode = null, preselectName = null) {
+            const dropdown = document.getElementById('github-dropdown');
+            if (!supabaseClient) {
+                dropdown.innerHTML = '<option value="">Supabase nicht konfiguriert</option>';
+                return;
+            }
+
+            dropdown.innerHTML = '<option value="">Lade Gegner...</option>';
+
+																	 
+																																
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from(SUPABASE_TABLE)
+                    .select('id, opponent_name')
+                    .order('opponent_name', { ascending: true });
+
+                if (error) throw error;
 
                 dropdown.innerHTML = '<option value="">-- Gegner wählen --</option>';
 
-                let matchedUrl = null;
+                let matchedId = null;
                 const searchTargets = [preselectCode, preselectName]
                     .filter(Boolean)
                     .map(s => s.toLowerCase().trim());
 
-                gegfiles.forEach(file => {
-                    const teamCode = file.name.replace('Gegneranalyse_', '').replace('.json','');
+                (data || []).forEach(row => {
+				 
                     const option = document.createElement('option');
-                    option.value = file.download_url;
-                    option.textContent = teamCode;
+                    option.value = row.id;
+                    option.textContent = row.opponent_name || row.id;
                     dropdown.appendChild(option);
 
-                    if (searchTargets.length > 0 && !matchedUrl) {
-                        const codeLower = teamCode.toLowerCase();
-                        const baseCode = codeLower.split(' ')[0];
-                        if (searchTargets.some(t => codeLower === t || baseCode === t || codeLower.includes(t))) {
-                            matchedUrl = file.download_url;
+                    if (searchTargets.length > 0 && !matchedId) {
+                        const idLower = String(row.id).toLowerCase();
+                        const nameLower = String(row.opponent_name || '').toLowerCase();
+                        if (searchTargets.some(t => idLower === t || nameLower === t || idLower.includes(t) || nameLower.includes(t))) {
+                            matchedId = row.id;
                         }
                     }
                 });
 
-                if (gegfiles.length === 0) {
-                    dropdown.innerHTML = '<option value="">Keine Dateien gefunden</option>';
-                } else if (matchedUrl) {
-                    dropdown.value = matchedUrl;
-                    await loadOpponentFromGithub(matchedUrl);
-                } else if (preselectCode) {
-                    const fallbackFile = encodeURIComponent(`Gegneranalyse_${preselectCode} HR 2026.json`);
-                    await loadOpponentFromGithub(`https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/refs/heads/${GITHUB_BRANCH}/${GITHUB_FOLDER}/${fallbackFile}`);
+                if (!data || data.length === 0) {
+                    dropdown.innerHTML = '<option value="">Keine Einträge gefunden</option>';
+                } else if (matchedId) {
+                    dropdown.value = matchedId;
+                    await loadOpponentFromSupabase(matchedId);
+
+														   
+				
                 }
             } catch (err) {
-                console.error("GitHub API Fehler:", err);
-                dropdown.innerHTML = '<option value="">GitHub nicht erreichbar</option>';
-                if (preselectCode) {
-                    const fallbackFile = encodeURIComponent(`Gegneranalyse_${preselectCode} HR 2026.json`);
-                    await loadOpponentFromGithub(`https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/refs/heads/${GITHUB_BRANCH}/${GITHUB_FOLDER}/${fallbackFile}`);
-                }
+                console.error("Supabase Fehler:", err);
+                dropdown.innerHTML = '<option value="">Supabase nicht erreichbar</option>';
+																									  
+																											  
+									  
+											
             }
         }
 
-        async function loadOpponentFromGithub(downloadUrl) {
-            if (!downloadUrl) return;
+        async function loadOpponentFromSupabase(opponentId) {
+            if (!opponentId || !supabaseClient) return;
 
             try {
-                const response = await fetch(downloadUrl);
-                if (!response.ok) throw new Error('Fehler beim Laden der Datei');
-                const importedData = await response.json();
+                const { data, error } = await supabaseClient
+                    .from(SUPABASE_TABLE)
+                    .select('id, opponent_name, data')
+                    .eq('id', opponentId)
+                    .single();
 
-                if (importedData && importedData.matches) {
-                    appData = normalizeAppData(importedData);
+                if (error) throw error;
+                if (data && data.data && data.data.matches) {
+                    currentOpponentId = data.id;
+                    appData = normalizeAppData(data.data);
                     expandedH2HDetails = {};
-                    saveToStorage();
+                    await saveToStorage(false); // Nur lokal spiegeln, nicht direkt zurückschreiben
                     document.getElementById('opponent-name-input').value = appData.opponentName || '';
                     document.getElementById('h2h-include-in-scouting').checked = appData.includeH2HInScouting;
                     renderInputForm();
@@ -653,7 +847,7 @@
                     renderAllAnalyses();
                     showToast(`Daten für ${appData.opponentName} geladen`);
                 } else {
-                    showToast("Ungültiges JSON-Format");
+                    showToast("Ungültiges Datenformat in Supabase");
                 }
             } catch (err) {
                 showToast("Fehler beim Laden: " + err.message);
@@ -789,10 +983,12 @@
             e.preventDefault();
 
             const teamScore = parseFloat(document.getElementById('team-total-score').value) || 0;
+            const seasonVal = (document.getElementById('match-season')?.value || '').trim();
             const matchPlayers = readPlayerSlots('p', false);
 
             appData.matches.push({
                 round: appData.matches.length + 1,
+                season: seasonVal || 'Allgemein',
                 date: new Date().toLocaleDateString('de-DE'),
                 teamScore: teamScore,
                 players: matchPlayers
@@ -809,6 +1005,7 @@
 
             let ownScoreRaw = document.getElementById('h2h-own-score').value.trim();
             let oppScoreRaw = document.getElementById('h2h-opp-score').value.trim();
+            const seasonVal = (document.getElementById('h2h-season')?.value || '').trim();
             const dateVal = document.getElementById('h2h-date').value.trim() || new Date().toLocaleDateString('de-DE');
             const noteVal = document.getElementById('h2h-note').value.trim();
 
@@ -840,6 +1037,7 @@
             }
 
             const newEntry = {
+                season: seasonVal || undefined,
                 date: dateVal,
                 ownScore: ownScore,
                 oppScore: oppScore,
@@ -853,13 +1051,44 @@
 
             document.getElementById('h2h-own-score').value = '';
             document.getElementById('h2h-opp-score').value = '';
+            if (document.getElementById('h2h-season')) document.getElementById('h2h-season').value = '';
             document.getElementById('h2h-date').value = '';
             document.getElementById('h2h-note').value = '';
             renderH2HLineupInputs();
 
             saveToStorage();
             renderAllAnalyses();
-            showToast("Direktduell gespeichert");
+            showToast("Begegnung hinzugefügt");
+        }
+
+        function getEffectiveOpponentMatches(ignoreSeasonFilter = false) {
+            const baseMatches = appData.matches.map(m => ({ ...m, source: 'league' }));
+            const combined = (!appData.includeH2HInScouting || !Array.isArray(appData.headToHead))
+                ? baseMatches
+                : [
+                    ...baseMatches,
+                    ...appData.headToHead
+                        .filter(d => Array.isArray(d.oppPlayers) && d.oppPlayers.length > 0)
+                        .map((d, idx) => ({
+                            round: `H2H #${idx + 1}`,
+                            season: d.season,
+                            date: d.date || '',
+                            teamScore: d.oppScore,
+                            players: d.oppPlayers,
+                            source: 'h2h'
+                        }))
+                ];
+
+            if (ignoreSeasonFilter || selectedSeason === 'ALL') {
+                return combined;
+            }
+            return combined.filter(m => resolveSeason(m) === selectedSeason);
+        }
+
+        function getFilteredHeadToHead() {
+            const list = Array.isArray(appData.headToHead) ? appData.headToHead : [];
+            if (selectedSeason === 'ALL') return list;
+            return list.filter(d => resolveSeason(d) === selectedSeason);
         }
 
         function deleteH2HMatch(idx) {
@@ -902,24 +1131,24 @@
             };
         }
 
-        function getEffectiveOpponentMatches() {
-            const baseMatches = appData.matches.map(m => ({ ...m, source: 'league' }));
-            if (!appData.includeH2HInScouting || !Array.isArray(appData.headToHead)) {
-                return baseMatches;
-            }
+												
+																					   
+																					  
+								   
+			 
 
-            const h2hMatches = appData.headToHead
-                .filter(d => Array.isArray(d.oppPlayers) && d.oppPlayers.length > 0)
-                .map((d, idx) => ({
-                    round: `H2H #${idx + 1}`,
-                    date: d.date || '',
-                    teamScore: d.oppScore,
-                    players: d.oppPlayers,
-                    source: 'h2h'
-                }));
+												 
+																					
+								   
+											 
+									   
+										  
+										  
+								 
+					
 
-            return [...baseMatches, ...h2hMatches];
-        }
+												   
+		 
 
         function renderLineupDetailColumn(title, players, isOwnTeam = false) {
             if (!Array.isArray(players) || players.length === 0) {
@@ -977,7 +1206,8 @@
         }
 
         function renderHeadToHead() {
-            const list = Array.isArray(appData.headToHead) ? appData.headToHead : [];
+            const fullList = Array.isArray(appData.headToHead) ? appData.headToHead : [];
+            const list = getFilteredHeadToHead();
             const countBadge = document.getElementById('h2h-count-badge');
             const leftContainer = document.getElementById('h2h-history-list');
             const dashContainer = document.getElementById('h2h-dashboard-list');
@@ -985,21 +1215,21 @@
             const mergeToggleRow = document.getElementById('h2h-merge-toggle-row');
             const recordPill = document.getElementById('h2h-record-pill');
 
-            if (countBadge) countBadge.innerText = `${list.length} ${list.length === 1 ? 'Duell' : 'Duelle'}`;
+            if (countBadge) countBadge.innerText = `${fullList.length} ${fullList.length === 1 ? 'Duell' : 'Duelle'}`;
 
-            const hasAnyOppLineup = list.some(d => Array.isArray(d.oppPlayers) && d.oppPlayers.length > 0);
+            const hasAnyOppLineup = fullList.some(d => Array.isArray(d.oppPlayers) && d.oppPlayers.length > 0);
             if (mergeToggleRow) {
                 mergeToggleRow.classList.toggle('hidden', !hasAnyOppLineup);
             }
 
-            // Editor-Liste
+            // Editor-Liste (zeigt immer alle)
             if (leftContainer) {
                 leftContainer.innerHTML = '';
-                if (list.length === 0) {
+                if (fullList.length === 0) {
                     leftContainer.innerHTML = '<p class="text-slate-400 py-1.5">Noch keine Duelle erfasst.</p>';
                 } else {
-                    list.slice().reverse().forEach((duel, idx) => {
-                        const realIdx = list.length - idx - 1;
+                    fullList.slice().reverse().forEach((duel, idx) => {
+                        const realIdx = fullList.length - idx - 1;
                         const meta = getH2HOutcomeMeta(duel.ownScore, duel.oppScore);
                         const hasLineup = (Array.isArray(duel.ownPlayers) && duel.ownPlayers.length > 0) ||
                                           (Array.isArray(duel.oppPlayers) && duel.oppPlayers.length > 0);
@@ -1177,7 +1407,9 @@
             const titleEl = document.getElementById('briefing-opponent-title');
             if (titleEl) titleEl.textContent = appData.opponentName || 'Unbekannter Gegner';
 
+            renderSeasonControls();
             renderTeamScoreOverview();
+            renderSeasonTrend();
             renderHeadToHead();
             renderPositionBriefingCards();
             renderCategorySummary();
